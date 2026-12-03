@@ -59,7 +59,11 @@ typedef struct {
   char fim;
 } Produto;
 
+#ifdef __cplusplus
+static_assert(sizeof(Produto) == 80, "Produto ganhou padding: o formato do arquivo mudaria");
+#else
 _Static_assert(sizeof(Produto) == 80, "Produto ganhou padding: o formato do arquivo mudaria");
+#endif
 
 /* chave sequencial na ordem do csv. layout sem padding: id 0-3, produto 4-7,
    usuario 8-11, preco 12-15, elo 16-23, ativo 24, tipo 25-35, hora 36-54, fim 55 */
@@ -75,7 +79,11 @@ typedef struct {
   char fim;
 } Acesso;
 
+#ifdef __cplusplus
+static_assert(sizeof(Acesso) == 56, "Acesso ganhou padding: o formato do arquivo mudaria");
+#else
 _Static_assert(sizeof(Acesso) == 56, "Acesso ganhou padding: o formato do arquivo mudaria");
+#endif
 
 /* a entrada aponta sempre para a cabeca de um bloco do arquivo principal */
 typedef struct {

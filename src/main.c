@@ -1,6 +1,8 @@
 #include <time.h>
 
 #include "ecommerce.h"
+#include "arvore_produtos.h"
+#include "hash_acessos.h"
 
 /* ---------- entrada do usuario ---------- */
 
@@ -331,13 +333,13 @@ static int ler_acesso_novo(BaseProdutos *bp, BaseAcessos *ba, Acesso *a) {
   return 1;
 }
 
-static void menu_inserir_acesso(BaseProdutos *bp, BaseAcessos *ba) {
+static int menu_inserir_acesso(BaseProdutos *bp, BaseAcessos *ba) {
   Acesso a;
   int r, regenerou;
 
   if (!ler_acesso_novo(bp, ba, &a)) {
     printf("  entrada invalida\n");
-    return;
+    return 0;
   }
   r = inserir_acesso(ba, &a, &regenerou);
   if (regenerou) printf("  extensao cheia: base reorganizada com %d acessos\n", ba->total);
@@ -346,23 +348,171 @@ static void menu_inserir_acesso(BaseProdutos *bp, BaseAcessos *ba) {
     case INS_NA_EXTENSAO:
       printf("  acesso %d inserido na extensao (%d/%d) e ligado a cadeia do ultimo bloco\n", a.id,
              ba->total_ext, MAX_EXTENSAO);
-      break;
+      return 1;
     case INS_BASE_VAZIA:
       printf("  acesso %d inserido como unico registro da base\n", a.id);
-      break;
+      return 1;
     default:
       printf("  erro ao inserir\n");
+      return 0;
   }
 }
 
-static void menu_remover_acesso(BaseAcessos *b) {
+static int menu_remover_acesso(BaseAcessos *b) {
   int id, r;
 
-  if (!ler_inteiro("id do acesso: ", &id)) return;
+  if (!ler_inteiro("id do acesso: ", &id)) return 0;
   r = remover_acesso(b, id);
-  if (r < 0) printf("  erro ao remover\n");
-  else if (r == 0) printf("  o acesso %d nao existe ou ja foi removido\n", id);
-  else printf("  acesso %d marcado como removido\n", id);
+  if (r < 0) { printf("  erro ao remover\n"); return 0; }
+  if (r == 0) { printf("  o acesso %d nao existe ou ja foi removido\n", id); return 0; }
+  printf("  acesso %d marcado como removido\n", id);
+  return 1;
+}
+
+/* ---------- comparacao indice esparso x arvore B+ ---------- */
+
+static long long agora_ns(void) {
+  struct timespec ts;
+  timespec_get(&ts, TIME_UTC);
+  return (long long)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+
+static void comparar_indice_arvore(BaseProdutos *b) {
+  size_t tempo_criacao = 0, quantidade = 0;
+  IndiceArvoreProdutos *arvore = criar_arvore_produtos(b, &tempo_criacao, &quantidade);
+
+  if (!arvore) {
+    printf("  nao foi possivel construir a arvore B+\n");
+    return;
+  }
+
+  printf("\n  B+ construida: %zu produtos ativos, ordem %zu, altura %zu\n",
+         quantidade, ordem_arvore_produtos(arvore), altura_arvore_produtos(arvore));
+  printf("  tempo de construcao: %zu us\n", tempo_criacao);
+  printf("  informe cinco IDs para comparar indice esparso e B+\n\n");
+
+  for (int i = 0; i < 5; ++i) {
+    int id;
+    Produto produto_esparso, produto_arvore;
+    Percurso percurso = {0};
+    Referencia referencia = {AREA_NENHUMA, -1};
+    size_t comparacoes_arvore = 0;
+    int achou_esparso, achou_arvore;
+    long long inicio, fim, tempo_esparso, tempo_arvore;
+
+    if (!ler_inteiro("  ID (ou entrada vazia para encerrar): ", &id))
+      break;
+
+    inicio = agora_ns();
+    achou_esparso = buscar_produto(b, id, 0, &produto_esparso, &percurso);
+    fim = agora_ns();
+    tempo_esparso = fim - inicio;
+
+    inicio = agora_ns();
+    achou_arvore = buscar_arvore_produtos(arvore, id, &referencia, &comparacoes_arvore);
+    if (achou_arvore)
+      achou_arvore = ler_registro(b, referencia, &produto_arvore);
+    fim = agora_ns();
+    tempo_arvore = fim - inicio;
+
+    printf("\n  produto %d: %s\n", id,
+           (achou_esparso > 0 && achou_arvore) ? "encontrado" : "nao encontrado");
+    printf("    indice esparso: %lld ns, %d comparacoes no indice, %d registros lidos\n",
+           tempo_esparso, percurso.comp_indice, percurso.lidos);
+    printf("    arvore B+:     %lld ns, %zu comparacoes, referencia %s/%d\n",
+           tempo_arvore, comparacoes_arvore,
+           referencia.area == AREA_PRINCIPAL ? "principal" :
+           referencia.area == AREA_EXTENSAO ? "extensao" : "-", referencia.offset);
+  }
+
+  destruir_arvore_produtos(arvore);
+}
+
+/* ---------- indice hash de acessos por produto ---------- */
+
+static int reconstruir_hash(BaseAcessos *base, HashAcessos **hash_atual,
+                            int exibir) {
+  size_t tempo_us = 0, quantidade = 0, buckets = 0;
+  size_t colisoes = 0, maior_lista = 0;
+  HashAcessos *novo = criar_hash_acessos(base, &tempo_us, &quantidade,
+                                         &buckets, &colisoes, &maior_lista);
+  if (!novo) {
+    printf("  falha ao reconstruir o indice hash de acessos\n");
+    return 0;
+  }
+
+  destruir_hash_acessos(*hash_atual);
+  *hash_atual = novo;
+  if (exibir) {
+    printf("  hash reconstruida: %zu acessos ativos, %zu buckets, %zu colisoes, maior lista %zu\n",
+           quantidade, buckets, colisoes, maior_lista);
+    printf("  tempo de construcao/reconstrucao: %zu us\n", tempo_us);
+  }
+  return 1;
+}
+
+static void comparar_hash_com_varredura(BaseAcessos *base,
+                                        const HashAcessos *hash) {
+  if (!hash) {
+    printf("  indice hash indisponivel\n");
+    return;
+  }
+
+  printf("\n  informe cinco IDs de produto para comparar hash e varredura sequencial\n\n");
+  for (int consulta = 0; consulta < 5; ++consulta) {
+    int produto;
+    size_t comparacoes_hash = 0, quantidade_hash = 0;
+    size_t leituras_varredura = 0, quantidade_varredura = 0;
+    Referencia *refs = NULL;
+    Acesso acesso;
+    long long inicio, fim, tempo_hash, tempo_varredura;
+
+    if (!ler_inteiro("  ID do produto (entrada vazia para encerrar): ", &produto))
+      break;
+
+    inicio = agora_ns();
+    if (!buscar_hash_acessos(hash, produto, &refs, &quantidade_hash,
+                             &comparacoes_hash)) {
+      printf("  falha durante a consulta hash\n");
+      liberar_refs_hash(refs);
+      continue;
+    }
+    fim = agora_ns();
+    tempo_hash = fim - inicio;
+
+    inicio = agora_ns();
+    for (int i = 0; i < base->total + base->total_ext; ++i) {
+      if (!ler_acesso_n(base, i, &acesso)) {
+        printf("  falha ao ler acessos durante a varredura\n");
+        break;
+      }
+      ++leituras_varredura;
+      if (acesso.ativo == '1' && acesso.produto == produto)
+        ++quantidade_varredura;
+    }
+    fim = agora_ns();
+    tempo_varredura = fim - inicio;
+
+    printf("\n  produto %d: %zu acesso(s) encontrado(s)\n", produto,
+           quantidade_hash);
+    printf("    hash:      %lld ns, %zu comparacoes na lista do bucket\n",
+           tempo_hash, comparacoes_hash);
+    printf("    varredura: %lld ns, %zu registros lidos\n",
+           tempo_varredura, leituras_varredura);
+    if (quantidade_hash != quantidade_varredura)
+      printf("    AVISO: resultados divergentes (hash=%zu, varredura=%zu)\n",
+             quantidade_hash, quantidade_varredura);
+
+    if (quantidade_hash > 0) {
+      printf("    referencias encontradas:");
+      for (size_t i = 0; i < quantidade_hash && i < 8; ++i)
+        printf(" %c%d", refs[i].area == AREA_PRINCIPAL ? 'P' : 'E',
+               refs[i].offset / (int)sizeof(Acesso));
+      if (quantidade_hash > 8) printf(" ...");
+      printf("\n");
+    }
+    liberar_refs_hash(refs);
+  }
 }
 
 /* ---------- menu ---------- */
@@ -390,6 +540,8 @@ static const char *OPCOES[] = {
     "consulta: marca mais vendida",
     "consulta: taxa de conversao de um produto",
     "consulta: faturamento por categoria",
+    "comparar indice esparso com arvore B+ (5 buscas)",
+    "comparar hash por produto com varredura sequencial (5 buscas)",
 };
 #define N_OPCOES (int)(sizeof(OPCOES) / sizeof(OPCOES[0]))
 
@@ -427,6 +579,7 @@ static void resumir_acessos(const BaseAcessos *b) {
 int main(void) {
   BaseProdutos b = {0};
   BaseAcessos ba = {0};
+  HashAcessos *hash_acessos = NULL;
   int opcao, id;
 
   if (!abrir_base_produtos(&b)) return 1;
@@ -436,6 +589,7 @@ int main(void) {
   }
   resumir(&b);
   resumir_acessos(&ba);
+  reconstruir_hash(&ba, &hash_acessos, 1);
 
   while (menu(), (opcao = ler_opcao()) != 0) {
     switch (opcao) {
@@ -489,16 +643,19 @@ int main(void) {
         imprimir_cadeia_acessos(&ba);
         break;
       case 16:
-        menu_inserir_acesso(&b, &ba);
+        if (menu_inserir_acesso(&b, &ba))
+          reconstruir_hash(&ba, &hash_acessos, 1);
         break;
       case 17:
-        menu_remover_acesso(&ba);
+        if (menu_remover_acesso(&ba))
+          reconstruir_hash(&ba, &hash_acessos, 1);
         break;
       case 18:
         if (reorganizar_acessos(&ba) < 0) {
           printf("  erro ao regenerar, os arquivos antigos foram mantidos\n");
         } else {
           resumir_acessos(&ba);
+          reconstruir_hash(&ba, &hash_acessos, 1);
         }
         break;
       case 19:
@@ -510,11 +667,18 @@ int main(void) {
       case 21:
         faturamento_por_categoria(&b, &ba);
         break;
+      case 22:
+        comparar_indice_arvore(&b);
+        break;
+      case 23:
+        comparar_hash_com_varredura(&ba, hash_acessos);
+        break;
       default:
         printf("  opcao invalida\n");
     }
   }
 
+  destruir_hash_acessos(hash_acessos);
   fechar_base_acessos(&ba);
   fechar_base_produtos(&b);
   return 0;
