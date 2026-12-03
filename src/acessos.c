@@ -2,17 +2,17 @@
 
 /* ---------- referencias ---------- */
 
-Referencia ref_acesso(int pos) { return ref_principal_offset(pos * (int)sizeof(Acesso)); }
+Referencia ref_acesso(int pos) { return ref_principal_offset((int64_t)pos * (int64_t)sizeof(Acesso)); }
 
 Referencia ref_acesso_ext(int pos) {
-  Referencia r = {AREA_EXTENSAO, pos * (int)sizeof(Acesso)};
+  Referencia r = {AREA_EXTENSAO, (int64_t)pos * (int64_t)sizeof(Acesso)};
   return r;
 }
 
 /* "P12" = registro 12 do principal, "E3" = slot 3 da extensao */
 static void texto_ref_acesso(char *buf, size_t tam, Referencia r) {
-  if (r.area == AREA_PRINCIPAL) snprintf(buf, tam, "P%d", r.offset / (int)sizeof(Acesso));
-  else if (r.area == AREA_EXTENSAO) snprintf(buf, tam, "E%d", r.offset / (int)sizeof(Acesso));
+  if (r.area == AREA_PRINCIPAL) snprintf(buf, tam, "P%d", (int)(r.offset / (int64_t)sizeof(Acesso)));
+  else if (r.area == AREA_EXTENSAO) snprintf(buf, tam, "E%d", (int)(r.offset / (int64_t)sizeof(Acesso)));
   else if (r.area == AREA_NENHUMA) snprintf(buf, tam, "FIM");
   else snprintf(buf, tam, "???");
 }
@@ -20,21 +20,21 @@ static void texto_ref_acesso(char *buf, size_t tam, Referencia r) {
 /* ---------- acesso por posicao ao arquivo ---------- */
 
 static int total_acessos(FILE *f) {
-  long bytes;
+  int64_t bytes;
 
-  if (fseek(f, 0, SEEK_END) != 0) return -1;
-  bytes = ftell(f);
+  if (seek64(f, 0, SEEK_END) != 0) return -1;
+  bytes = tell64(f);
   if (bytes < 0) return -1;
-  return (int)(bytes / (long)sizeof(Acesso));
+  return (int)(bytes / (int64_t)sizeof(Acesso));
 }
 
 int ler_acesso(FILE *f, int i, Acesso *destino) {
-  if (fseek(f, (long)i * (long)sizeof(Acesso), SEEK_SET) != 0) return 0;
+  if (seek64(f, (int64_t)i * (int64_t)sizeof(Acesso), SEEK_SET) != 0) return 0;
   return fread(destino, sizeof(Acesso), 1, f) == 1;
 }
 
 static int gravar_acesso(FILE *f, int i, const Acesso *a) {
-  if (fseek(f, (long)i * (long)sizeof(Acesso), SEEK_SET) != 0) return 0;
+  if (seek64(f, (int64_t)i * (int64_t)sizeof(Acesso), SEEK_SET) != 0) return 0;
   if (fwrite(a, sizeof(Acesso), 1, f) != 1) return 0;
   return fflush(f) == 0;
 }
@@ -51,8 +51,8 @@ static int resolver_ref(BaseAcessos *b, Referencia ref, FILE **f, int *pos) {
   } else {
     return 0;
   }
-  if (ref.offset < 0 || ref.offset % (int)sizeof(Acesso) != 0) return 0;
-  *pos = ref.offset / (int)sizeof(Acesso);
+  if (ref.offset < 0 || ref.offset % (int64_t)sizeof(Acesso) != 0) return 0;
+  *pos = ref.offset / (int64_t)sizeof(Acesso);
   return *pos < total;
 }
 
@@ -103,8 +103,8 @@ void imprimir_indice_acessos(const IndiceParcial *ind) {
       printf("      ...\n");
       i = ind->quantidade_entradas - 5;
     }
-    printf("  %7d  %8d  %6d  %8d\n", i, ind->entradas[i].offset,
-           ind->entradas[i].offset / (int)sizeof(Acesso), ind->entradas[i].id);
+    printf("  %7d  %8" PRId64 "  %6d  %8d\n", i, ind->entradas[i].offset,
+           (int)(ind->entradas[i].offset / (int64_t)sizeof(Acesso)), ind->entradas[i].id);
   }
   printf("\n  %d entradas de %d bytes para %d registros, uma a cada %d\n",
          ind->quantidade_entradas, (int)sizeof(EntradaIndice), ind->total_principal, ind->span);
@@ -131,7 +131,7 @@ static int criar_indice_acessos(FILE *f, int total, IndiceParcial *ind) {
       return 0;
     }
     ind->entradas[i].id = a.id;
-    ind->entradas[i].offset = pos * (int)sizeof(Acesso);
+    ind->entradas[i].offset = (int64_t)pos * (int64_t)sizeof(Acesso);
   }
   return 1;
 }
@@ -142,7 +142,7 @@ static int indice_confere(BaseAcessos *b) {
   for (int i = 0; i < b->ind.quantidade_entradas; i++) {
     int pos = i * b->ind.span;
 
-    if (b->ind.entradas[i].offset != pos * (int)sizeof(Acesso)) return 0;
+    if (b->ind.entradas[i].offset != (int64_t)pos * (int64_t)sizeof(Acesso)) return 0;
     if (!ler_acesso(b->dados, pos, &a) || a.id != b->ind.entradas[i].id) return 0;
   }
   return 1;
@@ -250,13 +250,13 @@ static int reconstruir_elos(FILE *f, int total) {
 
 static int formato_compativel(FILE *f) {
   Acesso a;
-  long bytes;
+  int64_t bytes;
   int total;
 
-  if (fseek(f, 0, SEEK_END) != 0) return 0;
-  bytes = ftell(f);
-  if (bytes < 0 || bytes % (long)sizeof(Acesso) != 0) return 0;
-  total = (int)(bytes / (long)sizeof(Acesso));
+  if (seek64(f, 0, SEEK_END) != 0) return 0;
+  bytes = tell64(f);
+  if (bytes < 0 || bytes % (int64_t)sizeof(Acesso) != 0) return 0;
+  total = (int)(bytes / (int64_t)sizeof(Acesso));
   if (total == 0) return 1;
   if (!ler_acesso(f, 0, &a) || a.fim != '\n' || a.elo.area > AREA_NENHUMA) return 0;
   if (!ler_acesso(f, total - 1, &a) || a.fim != '\n' || a.elo.area > AREA_NENHUMA) return 0;

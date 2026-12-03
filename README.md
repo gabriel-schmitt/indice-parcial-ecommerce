@@ -47,22 +47,22 @@ textos são completados com espaços, sem `'\0'`, e cada registro termina em
 `'\n'`. Os números são `int` binários; um deles pode conter o byte `0x0A`,
 então um editor de texto às vezes quebra a linha no meio de um registro.
 
-### `produtos.bin` — 30.223 registros de 80 bytes
+### `produtos.bin` — 30.223 registros de 84 bytes
 
 | bytes | campo | |
 |---|---|---|
 | 0–3 | `id` | `product_id`, **chave** (sem repetição) |
 | 4–7 | `preco` | último preço visto, em centavos |
-| 8–15 | `elo` | área + offset do próximo registro da cadeia |
-| 16 | `ativo` | `'1'` ativo, `'0'` removido |
-| 17–36 | `marca` | última marca não vazia vista (repete) |
-| 37–78 | `categoria` | `category_code` (repete) |
-| 79 | `fim` | `'\n'` |
+| 8–19 | `elo` | área (`int`) + offset de 64 bits do próximo registro da cadeia |
+| 20 | `ativo` | `'1'` ativo, `'0'` removido |
+| 21–40 | `marca` | última marca não vazia vista (repete) |
+| 41–82 | `categoria` | `category_code` (repete) |
+| 83 | `fim` | `'\n'` |
 
 Um produto aparece em vários eventos do CSV; o gerador agrupa por
 `product_id` e ordena pela chave.
 
-### `acessos.bin` — 200.000 registros de 56 bytes
+### `acessos.bin` — 200.000 registros de 60 bytes
 
 | bytes | campo | |
 |---|---|---|
@@ -71,10 +71,10 @@ Um produto aparece em vários eventos do CSV; o gerador agrupa por
 | 8–11 | `usuario` | `user_id` (repete) |
 | 12–15 | `preco` | preço no momento do evento, em centavos |
 | 16–23 | `elo` | área + offset do próximo registro da cadeia |
-| 24 | `ativo` | `'1'` ativo, `'0'` removido |
-| 25–35 | `tipo` | `view`, `cart` ou `purchase` (repete) |
-| 36–54 | `hora` | `aaaa-mm-dd hh:mm:ss` |
-| 55 | `fim` | `'\n'` |
+| 28 | `ativo` | `'1'` ativo, `'0'` removido |
+| 29–39 | `tipo` | `view`, `cart` ou `purchase` (repete) |
+| 40–58 | `hora` | `aaaa-mm-dd hh:mm:ss` |
+| 59 | `fim` | `'\n'` |
 
 O CSV não tem chave única por evento, então o `id` é um número sequencial.
 O preço fica no acesso porque o preço de um produto muda ao longo do dia, e o
@@ -88,19 +88,36 @@ cadeia ligada pelo campo `elo`, e o índice tem uma entrada por bloco, com o
 
 | | registros por bloco | entradas no índice |
 |---|---|---|
-| produtos | 51 (51 × 80 = 4.080 bytes) | 593 |
-| acessos | 73 (73 × 56 = 4.088 bytes) | 2.740 |
+| produtos | 48 (48 × 84 = 4.032 bytes) | 630 |
+| acessos | 68 (68 × 60 = 4.080 bytes) | 2.942 |
 
 O tamanho do bloco faz cada bloco caber numa página de 4 KB. Há um nível de
-índice: com 593 e 2.740 entradas de 8 bytes, o índice inteiro cabe em RAM.
+índice: com 630 e 2.942 entradas de 12 bytes, o índice inteiro cabe em RAM.
 
 Formato do `.idx`: três `int` (registros por bloco, total de registros do
-principal, número de entradas) seguidos das entradas `{int id; int offset}`.
+principal, número de entradas) seguidos das entradas `{int id; int64_t offset}` (12 bytes cada).
 O índice é gravado ao sair e ao regenerar, e carregado ao abrir. Se não bater
 com o arquivo de dados, é recriado.
 
 `produtos.ovf` e `acessos.ovf` são as áreas de extensão: até 64 registros no
 mesmo formato do principal, sem ordem física.
+
+## Compactação (`produtos.pqno`)
+
+As opções 25 e 26 do menu compactam e descompactam os produtos.
+
+- **25** grava `produtos.pqno` a partir dos produtos ativos (principal e
+  extensão), sem alterar `produtos.bin`.
+- **26** lê `produtos.pqno`, sobrescreve `produtos.bin` ordenado e com os elos
+  refeitos, esvazia a extensão e reconstrói o índice parcial e a árvore B+.
+
+`id` e `preco` ficam como números de 32 bits. `marca` e `categoria` usam
+Huffman canônico em que o símbolo é o valor inteiro do campo (sem os espaços
+finais), com um dicionário por campo. O dicionário guarda os textos e o
+tamanho de cada código, e os códigos são refeitos a partir dos tamanhos.
+Formato: cabeçalho (`PQNO`, versão, registros, tamanho do registro, span),
+dicionário de marca, dicionário de categoria e fluxo de bits dos registros.
+Os inteiros do cabeçalho usam a ordem de bytes da máquina.
 
 ## Operações
 
@@ -136,10 +153,10 @@ Trabalho 2 (índices em memória, abaixo).
 ## Resultados
 
 ```
-produtos.bin: 30223 produtos de 80 bytes, 0/64 na extensao
-produtos.idx: 593 entradas, uma a cada 51 registros
-acessos.bin: 200000 acessos de 56 bytes, 0/64 na extensao
-acessos.idx: 2740 entradas, uma a cada 73 registros
+produtos.bin: 30223 produtos de 84 bytes, 0/64 na extensao
+produtos.idx: 630 entradas, uma a cada 48 registros
+acessos.bin: 200000 acessos de 60 bytes, 0/64 na extensao
+acessos.idx: 2942 entradas, uma a cada 68 registros
 ```
 
 Marca mais vendida (opção 19):
@@ -188,14 +205,14 @@ interface em C para o `main.c`. Por isso o `make` precisa do `g++`.
 ### Árvore B+ sobre `produtos.id`
 
 - **Árvore B+**: as chaves com o endereço do registro (`Referencia`: área +
-  offset em bytes) ficam só nas folhas, ligadas em lista. Os nós internos
+  offset de 64 bits em bytes) ficam só nas folhas, ligadas em lista. Os nós internos
   guardam só separadores e ponteiros para os filhos.
-- **Ordem 100, até 199 chaves por nó.** A ordem sai do tamanho da página
+- **Ordem 83, até 165 chaves por nó.** A ordem sai do tamanho da página
   (4.096 bytes): cada nó reserva espaço para `2·ordem + 1` entradas de
-  12 bytes (`id` + `Referencia`) e `2·ordem + 2` ponteiros de 8 bytes, além
-  de 48 bytes de cabeçalho. A maior ordem que cabe em 4 KB é 100
-  (48 + 201·12 + 202·8 = 4.076 bytes). O nó divide ao chegar a 200 chaves,
-  então fica com no máximo 199.
+  16 bytes (`id` + `Referencia`) e `2·ordem + 2` ponteiros de 8 bytes, além
+  de 48 bytes de cabeçalho. A maior ordem que cabe em 4 KB é 83
+  (48 + 167·16 + 168·8 = 4.064 bytes). O nó divide ao chegar a 166 chaves,
+  então fica com no máximo 165.
 - Com 30.223 produtos, a altura é 3 (raiz, um nível interno e as folhas).
 - A busca dentro do nó, tanto interno quanto folha, é binária.
 - Só entram os produtos ativos, do arquivo principal e da extensão.

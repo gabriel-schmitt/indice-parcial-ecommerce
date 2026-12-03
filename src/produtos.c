@@ -2,15 +2,15 @@
 
 /* ---------- referencias ---------- */
 
-Referencia ref_principal_offset(int offset) {
+Referencia ref_principal_offset(int64_t offset) {
   Referencia r = {AREA_PRINCIPAL, offset};
   return r;
 }
 
-Referencia ref_principal(int pos) { return ref_principal_offset(pos * (int)sizeof(Produto)); }
+Referencia ref_principal(int pos) { return ref_principal_offset((int64_t)pos * (int64_t)sizeof(Produto)); }
 
 Referencia ref_extensao(int pos) {
-  Referencia r = {AREA_EXTENSAO, pos * (int)sizeof(Produto)};
+  Referencia r = {AREA_EXTENSAO, (int64_t)pos * (int64_t)sizeof(Produto)};
   return r;
 }
 
@@ -23,8 +23,8 @@ int ref_eh_fim(Referencia r) { return r.area == AREA_NENHUMA; }
 
 /* "P12" = registro 12 do principal, "E3" = slot 3 da extensao */
 void texto_ref(char *buf, size_t tam, Referencia r) {
-  if (r.area == AREA_PRINCIPAL) snprintf(buf, tam, "P%d", r.offset / (int)sizeof(Produto));
-  else if (r.area == AREA_EXTENSAO) snprintf(buf, tam, "E%d", r.offset / (int)sizeof(Produto));
+  if (r.area == AREA_PRINCIPAL) snprintf(buf, tam, "P%d", (int)(r.offset / (int64_t)sizeof(Produto)));
+  else if (r.area == AREA_EXTENSAO) snprintf(buf, tam, "E%d", (int)(r.offset / (int64_t)sizeof(Produto)));
   else if (r.area == AREA_NENHUMA) snprintf(buf, tam, "FIM");
   else snprintf(buf, tam, "???");
 }
@@ -42,21 +42,21 @@ void preencher_texto(char *destino, int tam, const char *origem) {
 /* ---------- acesso por posicao ao arquivo ---------- */
 
 static int total_produtos(FILE *f) {
-  long bytes;
+  int64_t bytes;
 
-  if (fseek(f, 0, SEEK_END) != 0) return -1;
-  bytes = ftell(f);
+  if (seek64(f, 0, SEEK_END) != 0) return -1;
+  bytes = tell64(f);
   if (bytes < 0) return -1;
-  return (int)(bytes / (long)sizeof(Produto));
+  return (int)(bytes / (int64_t)sizeof(Produto));
 }
 
 int ler_produto(FILE *f, int i, Produto *destino) {
-  if (fseek(f, (long)i * (long)sizeof(Produto), SEEK_SET) != 0) return 0;
+  if (seek64(f, (int64_t)i * (int64_t)sizeof(Produto), SEEK_SET) != 0) return 0;
   return fread(destino, sizeof(Produto), 1, f) == 1;
 }
 
 static int gravar_produto(FILE *f, int i, const Produto *p) {
-  if (fseek(f, (long)i * (long)sizeof(Produto), SEEK_SET) != 0) return 0;
+  if (seek64(f, (int64_t)i * (int64_t)sizeof(Produto), SEEK_SET) != 0) return 0;
   if (fwrite(p, sizeof(Produto), 1, f) != 1) return 0;
   return fflush(f) == 0;
 }
@@ -74,8 +74,8 @@ static int resolver_ref(BaseProdutos *b, Referencia ref, FILE **f, int *pos) {
   } else {
     return 0;
   }
-  if (ref.offset < 0 || ref.offset % (int)sizeof(Produto) != 0) return 0;
-  *pos = ref.offset / (int)sizeof(Produto);
+  if (ref.offset < 0 || ref.offset % (int64_t)sizeof(Produto) != 0) return 0;
+  *pos = ref.offset / (int64_t)sizeof(Produto);
   return *pos < total;
 }
 
@@ -120,8 +120,8 @@ void imprimir_indice_produtos(const IndiceParcial *ind) {
       printf("      ...\n");
       i = ind->quantidade_entradas - 5;
     }
-    printf("  %7d  %6d  %4d  %8d\n", i, ind->entradas[i].offset,
-           ind->entradas[i].offset / (int)sizeof(Produto), ind->entradas[i].id);
+    printf("  %7d  %6" PRId64 "  %4d  %8d\n", i, ind->entradas[i].offset,
+           (int)(ind->entradas[i].offset / (int64_t)sizeof(Produto)), ind->entradas[i].id);
   }
   printf("\n  %d entradas de %d bytes para %d registros, uma a cada %d\n",
          ind->quantidade_entradas, (int)sizeof(EntradaIndice), ind->total_principal, ind->span);
@@ -148,7 +148,7 @@ static int criar_indice_produtos(FILE *f, int total, IndiceParcial *ind) {
       return 0;
     }
     ind->entradas[i].id = p.id;
-    ind->entradas[i].offset = pos * (int)sizeof(Produto);
+    ind->entradas[i].offset = (int64_t)pos * (int64_t)sizeof(Produto);
   }
   return 1;
 }
@@ -211,7 +211,7 @@ static int indice_confere(BaseProdutos *b) {
   for (int i = 0; i < b->ind.quantidade_entradas; i++) {
     int pos = i * b->ind.span;
 
-    if (b->ind.entradas[i].offset != pos * (int)sizeof(Produto)) return 0;
+    if (b->ind.entradas[i].offset != (int64_t)pos * (int64_t)sizeof(Produto)) return 0;
     if (!ler_produto(b->dados, pos, &p) || p.id != b->ind.entradas[i].id) return 0;
   }
   return 1;
@@ -342,13 +342,13 @@ FILE *abrir_ou_criar(const char *arq) {
 /* arquivos do formato antigo (72 bytes, sem elo) nao podem ser lidos como o novo */
 static int formato_compativel(FILE *f) {
   Produto p;
-  long bytes;
+  int64_t bytes;
   int total;
 
-  if (fseek(f, 0, SEEK_END) != 0) return 0;
-  bytes = ftell(f);
-  if (bytes < 0 || bytes % (long)sizeof(Produto) != 0) return 0;
-  total = (int)(bytes / (long)sizeof(Produto));
+  if (seek64(f, 0, SEEK_END) != 0) return 0;
+  bytes = tell64(f);
+  if (bytes < 0 || bytes % (int64_t)sizeof(Produto) != 0) return 0;
+  total = (int)(bytes / (int64_t)sizeof(Produto));
   if (total == 0) return 1;
   if (!ler_produto(f, 0, &p) || p.fim != '\n' || p.elo.area > AREA_NENHUMA) return 0;
   if (!ler_produto(f, total - 1, &p) || p.fim != '\n' || p.elo.area > AREA_NENHUMA) return 0;
@@ -409,38 +409,34 @@ static void falha_fatal(const char *arq) {
   exit(1);
 }
 
-/* percorre as cadeias na ordem das entradas do indice e copia so os ativos.
-   Confere ciclo, elo invalido e ordem estritamente crescente */
-static int copiar_cadeias(BaseProdutos *b, FILE *tmp, int *total) {
+/* percorre as cadeias na ordem das entradas do indice e chama visitar para cada
+   produto ativo, em ordem crescente de id. Confere ciclo, elo invalido e ordem
+   estritamente crescente. visitar retorna 0 para abortar */
+int percorrer_ativos_produtos(BaseProdutos *b, int (*visitar)(const Produto *, void *), void *ctx) {
   Produto p;
   Referencia atual, proximo;
   long long ultimo = LLONG_MIN;
   int visitados = 0, limite = b->total + b->total_ext;
 
-  *total = 0;
   for (int e = 0; e < b->ind.quantidade_entradas; e++) {
     atual = ref_principal_offset(b->ind.entradas[e].offset);
     while (!ref_eh_fim(atual)) {
       if (++visitados > limite) {
-        fprintf(stderr, "regeneracao: ciclo ou registro alcancado duas vezes (bloco %d)\n", e);
+        fprintf(stderr, "percurso: ciclo ou registro alcancado duas vezes (bloco %d)\n", e);
         return 0;
       }
       if (!ler_registro(b, atual, &p)) {
-        fprintf(stderr, "regeneracao: elo invalido no bloco %d\n", e);
+        fprintf(stderr, "percurso: elo invalido no bloco %d\n", e);
         return 0;
       }
       if (p.id <= ultimo) {
-        fprintf(stderr, "regeneracao: id %d fora de ordem no bloco %d\n", p.id, e);
+        fprintf(stderr, "percurso: id %d fora de ordem no bloco %d\n", p.id, e);
         return 0;
       }
       ultimo = p.id;
       proximo = p.elo;
 
-      if (p.ativo == '1') {
-        p.elo = ref_fim();
-        if (fwrite(&p, sizeof(Produto), 1, tmp) != 1) return 0;
-        (*total)++;
-      }
+      if (p.ativo == '1' && !visitar(&p, ctx)) return 0;
       atual = proximo;
     }
   }
@@ -449,18 +445,43 @@ static int copiar_cadeias(BaseProdutos *b, FILE *tmp, int *total) {
   return 1;
 }
 
-int reorganizar_produtos(BaseProdutos *b) {
-  IndiceParcial novo = {0};
+typedef struct {
   FILE *tmp;
-  int total = 0, ok;
+  int total;
+} CopiaCadeias;
 
-  tmp = fopen(TMP_PRODUTOS, "w+b");
+static int copiar_visitante(const Produto *p, void *ctx) {
+  CopiaCadeias *c = ctx;
+  Produto copia = *p;
+
+  copia.elo = ref_fim();
+  if (fwrite(&copia, sizeof(Produto), 1, c->tmp) != 1) return 0;
+  c->total++;
+  return 1;
+}
+
+static int copiar_cadeias(BaseProdutos *b, FILE *tmp, int *total) {
+  CopiaCadeias c = {tmp, 0};
+  int ok = percorrer_ativos_produtos(b, copiar_visitante, &c);
+
+  *total = c.total;
+  return ok;
+}
+
+/* troca produtos.bin pelo arquivo temporario ja ordenado e com elos, recria o
+   indice e esvazia a extensao. O arquivo temporario deve estar fechado.
+   Retorna a quantidade de produtos, ou -1 (nada foi alterado) se o indice
+   nao puder ser criado */
+int adotar_produtos_tmp(BaseProdutos *b, int total) {
+  IndiceParcial novo = {0};
+  FILE *tmp = fopen(TMP_PRODUTOS, "r+b");
+  int ok;
+
   if (tmp == NULL) {
     perror(TMP_PRODUTOS);
     return -1;
   }
-  ok = copiar_cadeias(b, tmp, &total) && reconstruir_elos(tmp, total) &&
-       criar_indice_produtos(tmp, total, &novo) && gravar_indice(&novo, TMP_INDICE);
+  ok = criar_indice_produtos(tmp, total, &novo) && gravar_indice(&novo, TMP_INDICE);
   if (fclose(tmp) != 0) ok = 0;
   if (!ok) {
     remove(TMP_PRODUTOS);
@@ -469,8 +490,8 @@ int reorganizar_produtos(BaseProdutos *b) {
     return -1;
   }
 
-  fclose(b->dados);
-  fclose(b->ext);
+  if (b->dados != NULL) fclose(b->dados);
+  if (b->ext != NULL) fclose(b->ext);
   b->dados = NULL;
   b->ext = NULL;
   free(b->ind.entradas);
@@ -487,6 +508,24 @@ int reorganizar_produtos(BaseProdutos *b) {
   b->total_ext = 0;
   b->ind = novo;
   return total;
+}
+
+int reorganizar_produtos(BaseProdutos *b) {
+  FILE *tmp;
+  int total = 0, ok;
+
+  tmp = fopen(TMP_PRODUTOS, "w+b");
+  if (tmp == NULL) {
+    perror(TMP_PRODUTOS);
+    return -1;
+  }
+  ok = copiar_cadeias(b, tmp, &total) && reconstruir_elos(tmp, total);
+  if (fclose(tmp) != 0) ok = 0;
+  if (!ok) {
+    remove(TMP_PRODUTOS);
+    return -1;
+  }
+  return adotar_produtos_tmp(b, total);
 }
 
 /* ---------- insercao e remocao ---------- */

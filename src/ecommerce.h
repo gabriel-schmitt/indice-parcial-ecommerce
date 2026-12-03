@@ -5,11 +5,24 @@
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <inttypes.h>
+
+/* posicionamento com offsets de 64 bits (long tem 32 bits no Windows) */
+#ifdef _WIN32
+#define seek64(f, o, w) _fseeki64((f), (__int64)(o), (w))
+#define tell64(f) ((int64_t)_ftelli64(f))
+#else
+#define seek64(f, o, w) fseeko((f), (off_t)(o), (w))
+#define tell64(f) ((int64_t)ftello(f))
+#endif
 
 /* nomes dos arquivos */
 #define ARQ_PRODUTOS "produtos.bin"
 #define IDX_PRODUTOS "produtos.idx"
 #define EXT_PRODUTOS "produtos.ovf"
+#define ARQ_PQNO "produtos.pqno"
 #define TMP_PRODUTOS "produtos.tmp"
 #define TMP_INDICE "produtos.idx.tmp"
 #define ARQ_ACESSOS "acessos.bin"
@@ -26,12 +39,12 @@
 #define TAM_HORA 19
 
 /* uma entrada do indice para cada SPAN_PRODUTOS posicoes fisicas do arquivo
-   principal. Registro de 80 bytes: 51 * 80 = 4080, cabe numa pagina de 4 KB */
-#define SPAN_PRODUTOS 51
+   principal. Registro de 84 bytes: 48 * 84 = 4032, cabe numa pagina de 4 KB */
+#define SPAN_PRODUTOS 48
 #define MAX_EXTENSAO 64
 
-/* registro de 56 bytes: 73 * 56 = 4088, cabe numa pagina de 4 KB */
-#define SPAN_ACESSOS 73
+/* registro de 60 bytes: 68 * 60 = 4080, cabe numa pagina de 4 KB */
+#define SPAN_ACESSOS 68
 
 /* ---------- tipos ---------- */
 
@@ -41,14 +54,18 @@ typedef enum {
   AREA_NENHUMA
 } Area;
 
+/* os tipos gravados em disco usam alinhamento de 4 bytes: o offset de 64 bits
+   nao gera padding e o registro continua terminando em '\n' */
+#pragma pack(push, 4)
+
 /* localizacao fisica de um registro: area + offset em bytes naquele arquivo */
 typedef struct {
   Area area;
-  int offset;
+  int64_t offset;
 } Referencia;
 
-/* layout sem padding: id 0-3, preco 4-7, elo 8-15, ativo 16, marca 17-36,
-   categoria 37-78, fim 79 */
+/* layout sem padding: id 0-3, preco 4-7, elo 8-19, ativo 20, marca 21-40,
+   categoria 41-82, fim 83 */
 typedef struct {
   int id;
   int preco;
@@ -60,13 +77,13 @@ typedef struct {
 } Produto;
 
 #ifdef __cplusplus
-static_assert(sizeof(Produto) == 80, "Produto ganhou padding: o formato do arquivo mudaria");
+static_assert(sizeof(Produto) == 84, "Produto ganhou padding: o formato do arquivo mudaria");
 #else
-_Static_assert(sizeof(Produto) == 80, "Produto ganhou padding: o formato do arquivo mudaria");
+_Static_assert(sizeof(Produto) == 84, "Produto ganhou padding: o formato do arquivo mudaria");
 #endif
 
 /* chave sequencial na ordem do csv. layout sem padding: id 0-3, produto 4-7,
-   usuario 8-11, preco 12-15, elo 16-23, ativo 24, tipo 25-35, hora 36-54, fim 55 */
+   usuario 8-11, preco 12-15, elo 16-27, ativo 28, tipo 29-39, hora 40-58, fim 59 */
 typedef struct {
   int id;
   int produto;
@@ -80,16 +97,18 @@ typedef struct {
 } Acesso;
 
 #ifdef __cplusplus
-static_assert(sizeof(Acesso) == 56, "Acesso ganhou padding: o formato do arquivo mudaria");
+static_assert(sizeof(Acesso) == 60, "Acesso ganhou padding: o formato do arquivo mudaria");
 #else
-_Static_assert(sizeof(Acesso) == 56, "Acesso ganhou padding: o formato do arquivo mudaria");
+_Static_assert(sizeof(Acesso) == 60, "Acesso ganhou padding: o formato do arquivo mudaria");
 #endif
 
 /* a entrada aponta sempre para a cabeca de um bloco do arquivo principal */
 typedef struct {
   int id;
-  int offset;
+  int64_t offset;
 } EntradaIndice;
+
+#pragma pack(pop)
 
 typedef struct {
   int span;
@@ -135,7 +154,7 @@ enum {
 
 /* ---------- produtos.c ---------- */
 
-Referencia ref_principal_offset(int offset);
+Referencia ref_principal_offset(int64_t offset);
 Referencia ref_principal(int pos);
 Referencia ref_extensao(int pos);
 Referencia ref_fim(void);
@@ -157,6 +176,8 @@ int buscar_produto(BaseProdutos *b, int id, int incluir_excluidos, Produto *p, P
 int inserir_produto(BaseProdutos *b, Produto *novo, int *regenerou);
 int remover_produto(BaseProdutos *b, int id);
 int reorganizar_produtos(BaseProdutos *b);
+int percorrer_ativos_produtos(BaseProdutos *b, int (*visitar)(const Produto *, void *), void *ctx);
+int adotar_produtos_tmp(BaseProdutos *b, int total);
 int buscar_binaria_produto(BaseProdutos *b, int id, Produto *p, Referencia *ref, int *leituras);
 
 int gravar_indice(const IndiceParcial *ind, const char *arq);
@@ -186,6 +207,19 @@ int proximo_id_acesso(BaseAcessos *b);
 int inserir_acesso(BaseAcessos *b, Acesso *novo, int *regenerou);
 int remover_acesso(BaseAcessos *b, int id);
 int reorganizar_acessos(BaseAcessos *b);
+
+/* ---------- pqno.c ---------- */
+
+typedef struct {
+  int registros;
+  int64_t bytes_originais;
+  int64_t bytes_compactados;
+  int tokens_marca;
+  int tokens_categoria;
+} EstatisticaPqno;
+
+int compactar_produtos(BaseProdutos *b, const char *arq, EstatisticaPqno *est);
+int descompactar_produtos(BaseProdutos *b, const char *arq, EstatisticaPqno *est);
 
 /* ---------- consultas.c ---------- */
 
