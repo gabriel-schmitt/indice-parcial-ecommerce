@@ -27,6 +27,12 @@ int buscar_hash_acessos(const HashAcessos *hash, int id_produto,
                         size_t *comparacoes);
 void liberar_refs_hash(Referencia *refs);
 
+/* Atualizacao incremental. inserir sempre acrescenta a referencia; remover
+   retorna 1 se encontrou a referencia do produto e a retirou, 0 se nao.
+   <remarks>O contador de maior lista de colisoes nao diminui nas remocoes.</remarks> */
+void inserir_hash_acessos(HashAcessos *hash, int id_produto, Referencia referencia);
+int remover_hash_acessos(HashAcessos *hash, int id_produto, Referencia referencia);
+
 #ifdef __cplusplus
 }
 #endif

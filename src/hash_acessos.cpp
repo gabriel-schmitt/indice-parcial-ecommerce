@@ -118,7 +118,7 @@ static bool inserir_arquivo(HashAcessos *hash, FILE *arquivo, int total,
                             Area area) {
     if (total == 0)
         return true;
-    if (::fseek(arquivo, 0, SEEK_SET) != 0)
+    if (seek64(arquivo, 0, SEEK_SET) != 0)
         return false;
     for (int i = 0; i < total; ++i) {
         Acesso acesso{};
@@ -126,7 +126,7 @@ static bool inserir_arquivo(HashAcessos *hash, FILE *arquivo, int total,
             return false;
         if (acesso.ativo == '1')
             inserir(hash, acesso.produto,
-                    Referencia{area, i * static_cast<int>(sizeof(Acesso))});
+                    Referencia{area, static_cast<int64_t>(i) * static_cast<int64_t>(sizeof(Acesso))});
     }
     return true;
 }
@@ -209,4 +209,43 @@ extern "C" int buscar_hash_acessos(
 
 extern "C" void liberar_refs_hash(Referencia *refs) {
     std::free(refs);
+}
+
+extern "C" void inserir_hash_acessos(HashAcessos *hash, int id_produto, Referencia referencia) {
+    if (hash)
+        inserir(hash, id_produto, referencia);
+}
+
+extern "C" int remover_hash_acessos(HashAcessos *hash, int id_produto, Referencia referencia) {
+    if (!hash)
+        return 0;
+
+    const size_t pos = hash_int(id_produto, hash->quantidade_buckets);
+    NoChaveHash **ligacao = &hash->buckets[pos];
+    while (*ligacao && (*ligacao)->produto != id_produto)
+        ligacao = &(*ligacao)->proximo;
+    NoChaveHash *chave = *ligacao;
+    if (!chave)
+        return 0;
+
+    NoReferenciaAcesso **ref_ligacao = &chave->referencias;
+    while (*ref_ligacao && !((*ref_ligacao)->referencia.area == referencia.area &&
+                             (*ref_ligacao)->referencia.offset == referencia.offset))
+        ref_ligacao = &(*ref_ligacao)->proximo;
+    NoReferenciaAcesso *ref = *ref_ligacao;
+    if (!ref)
+        return 0;
+
+    *ref_ligacao = ref->proximo;
+    delete ref;
+    --hash->quantidade_registros;
+
+    if (!chave->referencias) {
+        *ligacao = chave->proximo;
+        delete chave;
+        --hash->quantidade_chaves;
+        if (hash->buckets[pos] != nullptr)
+            --hash->colisoes;
+    }
+    return 1;
 }

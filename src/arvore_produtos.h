@@ -20,6 +20,10 @@ void destruir_arvore_produtos(IndiceArvoreProdutos *indice);
 /* Busca por ID. Retorna 1 se encontrou, 0 se nao encontrou. */
 int buscar_arvore_produtos(const IndiceArvoreProdutos *indice, int id,
                            Referencia *referencia, size_t *comparacoes);
+/* Atualizacao incremental. Retornam 1 em caso de sucesso e 0 se o id ja
+   existe (inserir) ou nao existe (remover). */
+int inserir_arvore_produtos(IndiceArvoreProdutos *indice, int id, Referencia referencia);
+int remover_arvore_produtos(IndiceArvoreProdutos *indice, int id);
 size_t ordem_arvore_produtos(const IndiceArvoreProdutos *indice);
 size_t altura_arvore_produtos(const IndiceArvoreProdutos *indice);
 
