@@ -77,21 +77,9 @@ static size_t hash_int(int chave, size_t modulo) {
     return static_cast<size_t>(x) % modulo;
 }
 
-static bool ler_acesso_fisico(BaseAcessos *base, int indice, Acesso *acesso) {
-    FILE *arquivo = indice < base->total ? base->dados : base->ext;
-    int posicao = indice < base->total ? indice : indice - base->total;
-    if (::fseek(arquivo, static_cast<long>(posicao) *
-                              static_cast<long>(sizeof(Acesso)), SEEK_SET) != 0)
-        return false;
-    return ::fread(acesso, sizeof(Acesso), 1, arquivo) == 1;
-}
-
-static Referencia referencia_acesso_fisico(BaseAcessos *base, int indice) {
-    if (indice < base->total)
-        return Referencia{AREA_PRINCIPAL, indice * static_cast<int>(sizeof(Acesso))};
-    return Referencia{AREA_EXTENSAO, (indice - base->total) *
-                                      static_cast<int>(sizeof(Acesso))};
-}
+/* Le o arquivo inteiro em sequencia (um fseek so) e insere os ativos. */
+static bool inserir_arquivo(HashAcessos *hash, FILE *arquivo, int total,
+                            Area area);
 
 static void inserir(HashAcessos *hash, int produto, Referencia referencia) {
     const size_t pos = hash_int(produto, hash->quantidade_buckets);
@@ -126,6 +114,23 @@ static void inserir(HashAcessos *hash, int produto, Referencia referencia) {
         hash->maior_lista_colisoes = tamanho_lista;
 }
 
+static bool inserir_arquivo(HashAcessos *hash, FILE *arquivo, int total,
+                            Area area) {
+    if (total == 0)
+        return true;
+    if (::fseek(arquivo, 0, SEEK_SET) != 0)
+        return false;
+    for (int i = 0; i < total; ++i) {
+        Acesso acesso{};
+        if (::fread(&acesso, sizeof(Acesso), 1, arquivo) != 1)
+            return false;
+        if (acesso.ativo == '1')
+            inserir(hash, acesso.produto,
+                    Referencia{area, i * static_cast<int>(sizeof(Acesso))});
+    }
+    return true;
+}
+
 extern "C" HashAcessos *criar_hash_acessos(
     BaseAcessos *base, size_t *tempo_us, size_t *quantidade,
     size_t *quantidade_buckets, size_t *colisoes, size_t *maior_lista) {
@@ -133,29 +138,19 @@ extern "C" HashAcessos *criar_hash_acessos(
         return nullptr;
 
     const auto inicio = std::chrono::steady_clock::now();
-    size_t ativos = 0;
-    const int total_fisico = base->total + base->total_ext;
+    const size_t total_fisico = static_cast<size_t>(base->total + base->total_ext);
 
-    for (int i = 0; i < total_fisico; ++i) {
-        Acesso acesso{};
-        if (!ler_acesso_fisico(base, i, &acesso)) return nullptr;
-        if (acesso.ativo == '1') ++ativos;
-    }
-
-    /* Fator de carga alvo proximo de 2: reduz memoria sem deixar as listas
-       de colisoes crescerem demais para distribuicoes razoaveis. */
-    const size_t buckets = proximo_primo(ativos / 2 + 1);
+    /* Fator de carga alvo proximo de 2 (registros / buckets): reduz memoria
+       sem deixar as listas de colisoes crescerem demais. O tamanho usa o
+       total fisico, para ler o arquivo uma vez so. */
+    const size_t buckets = proximo_primo(total_fisico / 2 + 1);
     HashAcessos *hash = nullptr;
     try {
         hash = new HashAcessos(buckets);
-        for (int i = 0; i < total_fisico; ++i) {
-            Acesso acesso{};
-            if (!ler_acesso_fisico(base, i, &acesso)) {
-                delete hash;
-                return nullptr;
-            }
-            if (acesso.ativo != '1') continue;
-            inserir(hash, acesso.produto, referencia_acesso_fisico(base, i));
+        if (!inserir_arquivo(hash, base->dados, base->total, AREA_PRINCIPAL) ||
+            !inserir_arquivo(hash, base->ext, base->total_ext, AREA_EXTENSAO)) {
+            delete hash;
+            return nullptr;
         }
     } catch (...) {
         delete hash;

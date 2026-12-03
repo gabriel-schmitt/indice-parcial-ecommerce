@@ -131,12 +131,17 @@ private:
     std::size_t _find_appropriate_index(const T &value, std::size_t *comparisons = nullptr) const {
         // Em nos internos, m_values[i] e a menor chave da subarvore a direita
         // de m_nodes[i]. Igualdade segue para a direita.
-        for (std::size_t i = 0; i + 1 < m_count; ++i) {
+        // Pesquisa binaria pelo primeiro separador maior que value.
+        std::size_t left = 0, right = m_count - 1;
+        while (left < right) {
+            const std::size_t middle = left + (right - left) / 2;
             if (comparisons) ++(*comparisons);
-            if (value < m_values[i])
-                return i;
+            if (value < m_values[middle])
+                right = middle;
+            else
+                left = middle + 1;
         }
-        return m_count - 1;
+        return left;
     }
 
     T _find_smallest_from_right_subtree() const {
@@ -204,8 +209,7 @@ public:
     }
 
     void insert(const T &value) {
-        if (search(value))
-            throw std::runtime_error("Duplicate key in B+ tree");
+        // chave repetida: _push_value lanca excecao antes de alterar a folha
         if (!m_root)
             m_root = new BPNode<T>(m_order, true);
 

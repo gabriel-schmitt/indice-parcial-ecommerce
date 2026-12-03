@@ -64,19 +64,22 @@ extern "C" IndiceArvoreProdutos *criar_arvore_produtos(
     try {
         indice = new IndiceArvoreProdutos(calcular_ordem());
 
+        /* leitura sequencial: um fseek por arquivo */
+        if (base->total > 0 && std::fseek(base->dados, 0, SEEK_SET) != 0)
+            throw std::runtime_error("Falha ao posicionar o arquivo principal");
         for (int i = 0; i < base->total; ++i) {
             Produto produto{};
-            if (std::fseek(base->dados, (long)i * (long)sizeof(Produto), SEEK_SET) != 0 ||
-                std::fread(&produto, sizeof(Produto), 1, base->dados) != 1)
+            if (std::fread(&produto, sizeof(Produto), 1, base->dados) != 1)
                 throw std::runtime_error("Falha ao ler produto do arquivo principal");
             inserir_se_ativo(indice, produto,
                              Referencia{AREA_PRINCIPAL, (int)(i * sizeof(Produto))});
         }
 
+        if (base->total_ext > 0 && std::fseek(base->ext, 0, SEEK_SET) != 0)
+            throw std::runtime_error("Falha ao posicionar o arquivo de extensao");
         for (int i = 0; i < base->total_ext; ++i) {
             Produto produto{};
-            if (std::fseek(base->ext, (long)i * (long)sizeof(Produto), SEEK_SET) != 0 ||
-                std::fread(&produto, sizeof(Produto), 1, base->ext) != 1)
+            if (std::fread(&produto, sizeof(Produto), 1, base->ext) != 1)
                 throw std::runtime_error("Falha ao ler produto do arquivo de extensao");
             inserir_se_ativo(indice, produto,
                              Referencia{AREA_EXTENSAO, (int)(i * sizeof(Produto))});
