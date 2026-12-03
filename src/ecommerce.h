@@ -194,4 +194,8 @@ void marca_mais_vendida(BaseProdutos *bp, BaseAcessos *ba);
 void conversao_produto(BaseProdutos *bp, BaseAcessos *ba, int id);
 void faturamento_por_categoria(BaseProdutos *bp, BaseAcessos *ba);
 
+/* ---------- compressao.c ---------- */
+
+void comprimir_csv(const char *caminho);
+
 #endif

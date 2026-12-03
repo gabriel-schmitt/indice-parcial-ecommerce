@@ -2,3 +2,4 @@ ecommerce
 *.o
 *.tmp
 ecommerce.exe
+*.inho

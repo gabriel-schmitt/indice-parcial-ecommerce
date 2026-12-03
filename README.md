@@ -131,7 +131,8 @@ mesmo formato do principal, sem ordem física.
 | regenerar | 8 | 18 |
 
 As opções 19, 20 e 21 são as consultas. As opções 22, 23 e 24 são do
-Trabalho 2 (índices em memória, abaixo).
+Trabalho 2 (índices em memória, abaixo), e a 25 é a compressão de um CSV
+do dataset (abaixo).
 
 ## Resultados
 
@@ -278,13 +279,67 @@ Recriar é simples e rápido o bastante para estes tamanhos. Também seria
 preciso recriar quando a regeneração muda a posição de todos os registros,
 porque os endereços guardados nos índices deixam de valer.
 
+## Compressão: Huffman nas colunas `brand` e `category_code`
+
+A opção 25 pede o caminho de um CSV do dataset (um mês inteiro baixado do
+Kaggle, por exemplo; em branco, usa o recorte `dados/2019-Oct-200k.csv`) e
+comprime as colunas `brand` e `category_code` com Huffman (`src/compressao.c`). O
+resultado vai para um arquivo com o mesmo nome e a extensão `.inho`, na
+pasta do CSV. As outras colunas não entram.
+
+- **Símbolo = valor inteiro da coluna.** As duas colunas têm poucos valores
+  distintos, que se repetem muito, então cada valor distinto (inclusive o
+  vazio) é um símbolo, com uma árvore de Huffman por coluna. Cada linha do
+  CSV vira só os dois códigos.
+- **Árvore:** junta sempre os dois nós de menor frequência; no empate, o de
+  menor índice. A descompressão monta a mesma árvore a partir do dicionário
+  gravado no arquivo.
+- **Memória:** o CSV é lido linha a linha, duas vezes (frequências e depois
+  códigos). Só os dicionários de valores ficam em RAM.
+- **Conferência:** depois de comprimir, o programa decodifica o `.inho` e
+  compara cada valor com o CSV.
+
+Formato do `.inho`:
+
+| parte | conteúdo |
+|---|---|
+| cabeçalho | `"INH1"` e a quantidade de registros (`int`) |
+| dicionário de `brand` | quantidade de valores; para cada um: tamanho (`int`), texto e frequência (`int`) |
+| dicionário de `category_code` | igual |
+| códigos | `brand` e `category_code` de cada linha, bit a bit, sem separador |
+
+### Resultados da compressão
+
+Medidos no Linux com gcc 11.4 (`-O2`). A redução é calculada sobre o texto das
+duas colunas no CSV, sem as vírgulas; a última linha compara com os campos de
+tamanho fixo do `produtos.bin` (20 + 42 bytes).
+
+| | recorte do repo | outubro inteiro |
+|---|---|---|
+| CSV | `2019-Oct-200k.csv`, 26,7 MB | `2019-Oct.csv`, 5,67 GB |
+| registros | 200.000 | 42.448.764 |
+| valores distintos (brand / category_code) | 1.748 / 124 | 3.446 / 127 |
+| bits por registro, em média (brand / category_code) | 6,54 / 3,92 | 6,54 / 3,90 |
+| texto das duas colunas no CSV | 4.095.064 bytes | 865.706.442 bytes |
+| `.inho` (dicionários + códigos) | 290.201 bytes | 55.422.891 bytes |
+| redução sobre o texto das colunas | 92,9% (14,1×) | 93,6% (15,6×) |
+| redução sobre os campos de tamanho fixo | 97,7% | 97,9% |
+| tempo de compressão | 0,10 s | 18,7 s |
+| tempo de decodificação | 0,02 s | 2,2 s |
+| conferência | 200.000 iguais | 42.448.764 iguais |
+
+O valor mais frequente nas duas colunas é o vazio (14% das linhas sem
+`brand` e 32% sem `category_code` no mês inteiro), que fica com o código
+mais curto: 3 bits em `brand` e 2 bits em `category_code`.
+
 ## Uso de IA
 
 Usamos o Claude Opus 5.5, da Anthropic, como apoio ao longo do trabalho, principalmente em:
 
 - discussão do formato dos registros e do índice;
 - escrita e revisão de funções em C;
-- testes das buscas, da inserção, da remoção e das consultas.
+- testes das buscas, da inserção, da remoção e das consultas;
+- no Trabalho 2, revisão e correções do código da árvore B+ e da hash, medição dos tempos e testes da recriação dos índices.
 
 As decisões de estrutura e de funcionamento foram nossas; a IA funcionou como
 par de programação.

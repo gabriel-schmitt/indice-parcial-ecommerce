@@ -564,6 +564,24 @@ static void comparar_hash_com_varredura(BaseAcessos *base, const HashAcessos *ha
   }
 }
 
+/* ---------- compressao ---------- */
+
+#define CSV_PADRAO "dados/2019-Oct-200k.csv"
+
+/* aceita ~/ no inicio do caminho, que o fopen nao expande */
+static void menu_comprimir(void) {
+  char entrada[256], caminho[512];
+  const char *home = getenv("HOME");
+
+  if (!ler_texto("caminho do CSV (em branco = " CSV_PADRAO "): ", entrada, sizeof(entrada)))
+    snprintf(entrada, sizeof(entrada), "%s", CSV_PADRAO);
+  if (entrada[0] == '~' && entrada[1] == '/' && home != NULL)
+    snprintf(caminho, sizeof(caminho), "%s%s", home, entrada + 1);
+  else
+    snprintf(caminho, sizeof(caminho), "%s", entrada);
+  comprimir_csv(caminho);
+}
+
 /* ---------- menu ---------- */
 
 static const char *OPCOES[] = {
@@ -592,6 +610,7 @@ static const char *OPCOES[] = {
     "comparar indice parcial com arvore B+ (ate 5 buscas por id)",
     "comparar hash com busca exaustiva (ate 5 buscas por produto de acessos)",
     "recriar arvore B+ e hash e mostrar os tempos",
+    "comprimir brand e category_code de um CSV do dataset com Huffman (gera .inho)",
 };
 #define N_OPCOES (int)(sizeof(OPCOES) / sizeof(OPCOES[0]))
 
@@ -727,6 +746,9 @@ int main(void) {
       case 24:
         reconstruir_arvore(&b, &arvore);
         reconstruir_hash(&ba, &hash_acessos);
+        break;
+      case 25:
+        menu_comprimir();
         break;
       default:
         printf("  opcao invalida\n");
