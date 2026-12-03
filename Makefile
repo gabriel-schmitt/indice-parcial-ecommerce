@@ -3,7 +3,7 @@ CXX = g++
 CFLAGS = -Wall -Wextra -O2 -g
 CXXFLAGS = -Wall -Wextra -O2 -g -std=c++17
 
-SRCS = src/produtos.c src/acessos.c src/consultas.c src/main.c
+SRCS = src/produtos.c src/acessos.c src/consultas.c src/pqno.c src/timer.c src/leitura.c src/main.c
 CXXSRCS = src/arvore_produtos.cpp src/hash_acessos.cpp
 OBJS = $(SRCS:.c=.o) $(CXXSRCS:.cpp=.o)
 

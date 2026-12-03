@@ -1,4 +1,5 @@
 #include "ecommerce.h"
+#include "timer.h"
 
 #define MAX_GRUPOS 2000
 #define TOP 10
@@ -78,8 +79,11 @@ static int agrupar_compras(BaseProdutos *bp, BaseAcessos *ba, Grupo *g, int por_
 void marca_mais_vendida(BaseProdutos *bp, BaseAcessos *ba) {
   Grupo g[MAX_GRUPOS];
   int n, compras, sem_marca;
+  Cronometro cron;
 
+  cronometro_iniciar(&cron);
   n = agrupar_compras(bp, ba, g, 1, &compras, &sem_marca);
+  imprimir_tempo("marca mais vendida (varre os acessos e busca cada produto)", cronometro_ns(&cron));
   if (n < 0) {
     printf("  erro ao ler %s\n", ARQ_ACESSOS);
     return;
@@ -95,8 +99,11 @@ void faturamento_por_categoria(BaseProdutos *bp, BaseAcessos *ba) {
   Grupo g[MAX_GRUPOS];
   long long total = 0;
   int n, compras, sem_categoria;
+  Cronometro cron;
 
+  cronometro_iniciar(&cron);
   n = agrupar_compras(bp, ba, g, 0, &compras, &sem_categoria);
+  imprimir_tempo("faturamento por categoria (varre os acessos e busca cada produto)", cronometro_ns(&cron));
   if (n < 0) {
     printf("  erro ao ler %s\n", ARQ_ACESSOS);
     return;
@@ -116,6 +123,7 @@ void conversao_produto(BaseProdutos *bp, BaseAcessos *ba, int id) {
   Produto p;
   Percurso r;
   int views = 0, carts = 0, compras = 0, total = ba->total + ba->total_ext;
+  Cronometro cron;
 
   if (buscar_produto(bp, id, 0, &p, &r) != 1) {
     printf("  o produto %d nao existe\n", id);
@@ -123,6 +131,7 @@ void conversao_produto(BaseProdutos *bp, BaseAcessos *ba, int id) {
   }
   imprimir_em(r.atual, &p);
 
+  cronometro_iniciar(&cron);
   for (int i = 0; i < total; i++) {
     if (!ler_acesso_n(ba, i, &a)) {
       printf("  erro ao ler %s\n", ARQ_ACESSOS);
@@ -134,6 +143,7 @@ void conversao_produto(BaseProdutos *bp, BaseAcessos *ba, int id) {
     else if (texto_igual(a.tipo, TAM_TIPO, "purchase")) compras++;
   }
 
+  imprimir_tempo("conversao do produto (varre os acessos)", cronometro_ns(&cron));
   printf("  view %d  cart %d  purchase %d\n", views, carts, compras);
   if (views > 0) printf("  conversao (compras / visualizacoes): %.1f%%\n", 100.0 * compras / views);
 }
